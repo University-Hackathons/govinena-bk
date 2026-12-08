@@ -80,7 +80,11 @@ def test_migrations_upgrade_downgrade_and_check(tmp_path, monkeypatch):
         "market_price_imports",
         "market_price_observations",
         "markets",
+        "monitored_recommendations",
+        "monitoring_events",
+        "monitoring_jobs",
         "produce_batches",
+        "recommendation_revisions",
         "revoked_sessions",
         "users",
     ]

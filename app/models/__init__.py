@@ -5,6 +5,12 @@ from app.models.comparison import ComparisonSnapshot
 from app.models.crop_risk import CropRiskProfile
 from app.models.farmer import FarmerProfile
 from app.models.logistics import LogisticsEstimate
+from app.models.monitoring import (
+    MonitoredRecommendation,
+    MonitoringEvent,
+    MonitoringJob,
+    RecommendationRevision,
+)
 from app.models.prices import MarketPriceObservation, PriceImport, PriceImportRow
 from app.models.produce import ProduceBatch
 from app.models.user import RevokedSession, User
@@ -14,6 +20,10 @@ __all__ = [
     "ComparisonSnapshot",
     "CropRiskProfile",
     "LogisticsEstimate",
+    "MonitoredRecommendation",
+    "MonitoringEvent",
+    "MonitoringJob",
+    "RecommendationRevision",
     "MarketPriceObservation",
     "PriceImport",
     "PriceImportRow",
