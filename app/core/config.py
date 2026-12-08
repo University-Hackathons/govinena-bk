@@ -1,5 +1,6 @@
 """Validated configuration. Environment variables take precedence over .env."""
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -55,6 +56,16 @@ class Settings(BaseSettings):
     agent_timeout_seconds: int = Field(default=180, ge=30, le=300)
 
     price_stale_after_hours: int = Field(default=72, ge=1, le=720)
+
+    # Continuous recommendation monitoring (Feature 10).
+    monitoring_worker_enabled: bool = True
+    monitoring_poll_seconds: int = Field(default=30, ge=1, le=3600)
+    monitoring_check_interval_minutes: int = Field(default=60, ge=5, le=1440)
+    monitoring_min_improvement_lkr: Decimal = Field(default=Decimal("500"), ge=0, le=10_000_000)
+    monitoring_min_improvement_pct: Decimal = Field(default=Decimal("2"), ge=0, le=100)
+    monitoring_max_attempts: int = Field(default=3, ge=1, le=10)
+    monitoring_job_lease_seconds: int = Field(default=300, ge=30, le=3600)
+    monitoring_reinvoke_agent: bool = True
 
     @field_validator(
         "supabase_url", "supabase_publishable_key", "mapbox_access_token", mode="before"

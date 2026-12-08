@@ -1,8 +1,9 @@
+import logging
 from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import AdminDependency, IdentityDependency
@@ -20,8 +21,11 @@ from app.schemas.prices import (
     PriceType,
     key_text,
 )
+from app.services.monitoring import enqueue_import
+from app.services.monitoring_worker import run_worker
 from app.services.prices import PriceService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/prices", tags=["market prices"])
 
 
@@ -127,6 +131,7 @@ async def import_prices(
     admin: AdminDependency,
     service: Service,
     request: Request,
+    background: BackgroundTasks,
     verification_note: Annotated[str, Query(min_length=10, max_length=1000)],
     verified: bool,
     filename: Annotated[str, Query(min_length=1, max_length=120)] = "prices.csv",
@@ -151,6 +156,18 @@ async def import_prices(
         verification_note.strip(),
         VerifiedCSVProvider(),
     )
+    if result.accepted and not result.replayed:
+        # Relevant new observations queue re-evaluation; the worker's scan is the fallback.
+        try:
+            await run_in_threadpool(
+                enqueue_import,
+                request.app.state.session_factory,
+                request.app.state.settings,
+                result.id,
+            )
+            background.add_task(run_worker, request.app)
+        except Exception:
+            logger.warning("Monitoring trigger after price import failed; periodic scan covers it")
     return Response(
         content=result.model_dump_json(),
         media_type="application/json",

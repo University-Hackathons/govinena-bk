@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from app.core.logging import RequestLoggingMiddleware, configure_logging
 from app.db.session import build_engine, build_session_factory
 from app.providers.routes import RouteCache
 from app.schemas.errors import ErrorResponse
+from app.services.monitoring_worker import MonitoringWorker
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -19,9 +21,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging(settings.log_level)
+        stop, task = asyncio.Event(), None
+        # Tests drive the worker explicitly; elsewhere the durable loop runs in-process.
+        if settings.monitoring_worker_enabled and settings.environment != "test":
+            task = asyncio.create_task(MonitoringWorker(app).run_forever(stop))
         try:
             yield
         finally:
+            stop.set()
+            if task:
+                try:
+                    await asyncio.wait_for(task, timeout=10)
+                except (TimeoutError, asyncio.CancelledError):
+                    task.cancel()
             app.state.engine.dispose()
 
     application = FastAPI(
