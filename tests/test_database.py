@@ -83,6 +83,8 @@ def test_migrations_upgrade_downgrade_and_check(tmp_path, monkeypatch):
         "monitored_recommendations",
         "monitoring_events",
         "monitoring_jobs",
+        "notification_preferences",
+        "notifications",
         "produce_batches",
         "recommendation_revisions",
         "revoked_sessions",

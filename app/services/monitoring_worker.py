@@ -26,6 +26,7 @@ from app.services.monitoring import (
     now_utc,
     terminal_status,
 )
+from app.services.notification import notify_deadlines
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ class MonitoringWorker:
                 monitor, session.get(ProduceBatch, monitor.produce_batch_id), now
             )
             if terminal:
-                finalize(session, monitor, *terminal, now)
+                finalize(session, monitor, *terminal, now, settings=self.settings)
                 count += 1
         session.commit()
         return count
@@ -193,6 +194,7 @@ class MonitoringWorker:
             expired = self.expire_due(session, now)
             changed = enqueue_price_changes(session, self.settings, None, now)
             periodic = self.schedule_periodic(session, now)
+            deadlines = notify_deadlines(session, self.settings, now=now)
         outcomes = []
         for _ in range(self.batch_limit):
             claimed = self.claim(now_utc())
@@ -203,6 +205,7 @@ class MonitoringWorker:
             "expired": expired,
             "price_jobs": changed,
             "periodic_jobs": periodic,
+            "deadline_notifications": deadlines,
             "outcomes": outcomes,
         }
 

@@ -20,6 +20,7 @@ from app.schemas.recommendations import AgentConstraints, RunResponse
 from app.services.external import get_http_client
 from app.services.logistics import LogisticsService
 from app.services.market_comparison import MarketComparisonService
+from app.services.notification import safe_publish
 
 
 def response(row):
@@ -173,7 +174,7 @@ def batch_facts(batch):
     }
 
 
-async def execute_run(application, run_id):
+async def execute_run(application, run_id, notify=True):
     factory, settings = application.state.session_factory, application.state.settings
     token, now = uuid4(), datetime.now(UTC)
     try:
@@ -253,6 +254,25 @@ async def execute_run(application, run_id):
                 row.resume_input, row.lease_until = None, None
                 row.updated_at = datetime.now(UTC)
                 session.commit()
+                recommendation = row.state.get("recommendation")
+                if notify and row.status == "completed" and recommendation:
+                    if safe_publish(
+                        session,
+                        settings,
+                        user_id=row.farmer_id,
+                        category="recommendation_created",
+                        dedupe_key=f"recommendation_created:{row.id}",
+                        title="Recommendation ready",
+                        message=(
+                            f"{recommendation['market_name']} ranks first with estimated net "
+                            f"proceeds of LKR {recommendation['expected_net_proceeds_lkr']}. "
+                            "Review and decide."
+                        ),
+                        entity_type="agent_run",
+                        entity_id=row.id,
+                        produce_batch_id=row.produce_batch_id,
+                    ):
+                        session.commit()
     except Exception:
         # No provider exceptions, prompts, API keys or hidden model content enter the view.
         try:
