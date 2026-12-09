@@ -74,6 +74,8 @@ def test_migrations_upgrade_downgrade_and_check(tmp_path, monkeypatch):
         "comparison_snapshots",
         "crop_risk_profiles",
         "crops",
+        "decision_events",
+        "decision_records",
         "farmer_profiles",
         "logistics_estimates",
         "market_price_import_rows",
@@ -88,6 +90,7 @@ def test_migrations_upgrade_downgrade_and_check(tmp_path, monkeypatch):
         "produce_batches",
         "recommendation_revisions",
         "revoked_sessions",
+        "sale_outcomes",
         "users",
     ]
     with engine.connect() as connection:

@@ -18,6 +18,8 @@ class AgentRun(Base):
         Uuid, ForeignKey("produce_batches.id", ondelete="RESTRICT")
     )
     status: Mapped[str] = mapped_column(String(24), default="queued")
+    # "farmer" for runs a farmer requested; "monitoring" for runs reinvoked by monitoring.
+    origin: Mapped[str] = mapped_column(String(16), default="farmer", server_default="farmer")
     approval: Mapped[str] = mapped_column(String(16), default="pending")
     revision: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

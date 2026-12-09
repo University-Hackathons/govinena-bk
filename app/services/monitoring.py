@@ -41,6 +41,7 @@ from app.schemas.produce import utc
 from app.schemas.recommendations import AgentConstraints
 from app.services.agent_runs import AgentRuns, batch_facts, execute_run
 from app.services.agent_runs import owned as owned_run
+from app.services.decision_history import safe_record
 from app.services.logistics import LogisticsService
 from app.services.market_comparison import MarketComparisonService
 from app.services.notification import safe_publish
@@ -584,6 +585,7 @@ class MonitoringService:
             now=now,
         )
         session.commit()
+        safe_record(session, revision=revision, decision=desired)
         return monitor
 
 
@@ -904,6 +906,7 @@ class Evaluator:
             except IntegrityError:
                 session.rollback()
                 return "duplicate_revision"
+            safe_record(session, revision=revision)
         return "revision_proposed"
 
     async def reason(self, proposal):
@@ -926,7 +929,7 @@ class Evaluator:
         try:
             with self.factory() as session:
                 run = AgentRuns(session, self.settings).create(
-                    proposal["farmer_id"], proposal["constraints"]
+                    proposal["farmer_id"], proposal["constraints"], origin="monitoring"
                 )
                 run_id = run.id
             await execute_run(self.app, run_id, notify=False)
