@@ -9,6 +9,7 @@ from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.endpoints.logistics import router as logistics_router
 from app.api.v1.endpoints.markets import router as markets_router
 from app.api.v1.endpoints.monitoring import router as monitoring_router
+from app.api.v1.endpoints.notifications import router as notifications_router
 from app.api.v1.endpoints.prices import router as prices_router
 from app.api.v1.endpoints.produce import router as produce_router
 from app.api.v1.endpoints.users import router as users_router
@@ -27,3 +28,4 @@ router.include_router(comparisons_router)
 router.include_router(markets_router, dependencies=[Depends(active_identity)])
 router.include_router(agent_router, dependencies=[Depends(active_identity)])
 router.include_router(monitoring_router, dependencies=[Depends(active_identity)])
+router.include_router(notifications_router, dependencies=[Depends(active_identity)])

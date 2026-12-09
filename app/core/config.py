@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     monitoring_job_lease_seconds: int = Field(default=300, ge=30, le=3600)
     monitoring_reinvoke_agent: bool = True
 
+    # Notifications (Feature 11). In-app delivery is always on; external channels are optional
+    # and none ship enabled. "log" records a structured delivery line without message content.
+    notification_channels: list[Literal["log"]] = Field(default_factory=list)
+    notification_default_deadline_hours: int = Field(default=24, ge=1, le=168)
+
     @field_validator(
         "supabase_url", "supabase_publishable_key", "mapbox_access_token", mode="before"
     )

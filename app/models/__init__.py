@@ -11,6 +11,7 @@ from app.models.monitoring import (
     MonitoringJob,
     RecommendationRevision,
 )
+from app.models.notification import Notification, NotificationPreference
 from app.models.prices import MarketPriceObservation, PriceImport, PriceImportRow
 from app.models.produce import ProduceBatch
 from app.models.user import RevokedSession, User
@@ -25,6 +26,8 @@ __all__ = [
     "MonitoringJob",
     "RecommendationRevision",
     "MarketPriceObservation",
+    "Notification",
+    "NotificationPreference",
     "PriceImport",
     "PriceImportRow",
     "ProduceBatch",

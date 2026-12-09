@@ -43,6 +43,7 @@ from app.services.agent_runs import AgentRuns, batch_facts, execute_run
 from app.services.agent_runs import owned as owned_run
 from app.services.logistics import LogisticsService
 from app.services.market_comparison import MarketComparisonService
+from app.services.notification import safe_publish
 
 logger = logging.getLogger(__name__)
 CENT = Decimal("0.01")
@@ -147,7 +148,7 @@ def enqueue_job(session, monitor, reason, dedupe_key, trigger, max_attempts, now
     return job_id
 
 
-def finalize(session, monitor, status, kind, message, now, job_id=None):
+def finalize(session, monitor, status, kind, message, now, job_id=None, settings=None):
     monitor.status = status
     monitor.live_batch_id = None
     monitor.next_check_at = None
@@ -168,6 +169,21 @@ def finalize(session, monitor, status, kind, message, now, job_id=None):
         .values(status="superseded")
     )
     add_event(session, monitor, kind, message, job_id=job_id, now=now)
+    if status in ("completed", "expired"):  # A farmer's own stop needs no alert.
+        safe_publish(
+            session,
+            settings,
+            user_id=monitor.farmer_id,
+            category="monitoring_completed",
+            dedupe_key=f"monitoring_completed:{monitor.id}",
+            title="Monitoring finished" if status == "completed" else "Monitoring expired",
+            message=f"{message} Final recommendation: "
+            f"{monitor.current_recommendation['market_name']}.",
+            entity_type="monitor",
+            entity_id=monitor.id,
+            produce_batch_id=monitor.produce_batch_id,
+            now=now,
+        )
 
 
 def terminal_status(monitor, batch, now):
@@ -457,7 +473,7 @@ class MonitoringService:
         batch = session.get(ProduceBatch, monitor.produce_batch_id)
         terminal = terminal_status(monitor, batch, now)
         if terminal:
-            finalize(session, monitor, terminal[0], terminal[1], terminal[2], now)
+            finalize(session, monitor, *terminal, now, settings=self.settings)
             session.commit()
             raise HTTPException(409)
         monitor.status, monitor.next_check_at = "active", now
@@ -658,7 +674,7 @@ class Evaluator:
             batch = session.get(ProduceBatch, monitor.produce_batch_id)
             terminal = terminal_status(monitor, batch, now)
             if terminal:
-                finalize(session, monitor, *terminal, now, job_id=job.id)
+                finalize(session, monitor, *terminal, now, job_id=job.id, settings=self.settings)
                 session.commit()
                 return f"stopped_{terminal[0]}"
             versions, fingerprint = versions_for(session, monitor, batch, now)
@@ -687,6 +703,21 @@ class Evaluator:
                         "recommendation is kept; no figures were invented.",
                         {"exclusions": sorted({row.code for row in result.excluded})},
                         job_id=job.id,
+                        now=now,
+                    )
+                    safe_publish(
+                        session,
+                        self.settings,
+                        user_id=monitor.farmer_id,
+                        category="data_unavailable",
+                        dedupe_key=f"data_unavailable:{monitor.id}:{job.id}",
+                        title="Market data unavailable",
+                        message="No candidate market currently has fresh, complete price and "
+                        "transport data. Your current recommendation "
+                        f"({monitor.current_recommendation['market_name']}) is kept.",
+                        entity_type="monitor",
+                        entity_id=monitor.id,
+                        produce_batch_id=monitor.produce_batch_id,
                         now=now,
                     )
                 session.commit()
@@ -853,6 +884,21 @@ class Evaluator:
                 },
                 job_id=job_id,
             )
+            safe_publish(
+                session,
+                self.settings,
+                user_id=monitor.farmer_id,
+                category="better_market",
+                dedupe_key=f"better_market:{monitor.id}:{proposal['fingerprint']}",
+                title="Better market detected",
+                message=f"{proposal['proposed']['market_name']} now estimates LKR "
+                f"{proposal['proposed']['expected_net_proceeds_lkr']} vs LKR "
+                f"{proposal['baseline']} "
+                f"at {proposal['previous']['market_name']}. Review the updated recommendation.",
+                entity_type="monitor",
+                entity_id=monitor.id,
+                produce_batch_id=monitor.produce_batch_id,
+            )
             try:
                 session.commit()
             except IntegrityError:
@@ -883,7 +929,7 @@ class Evaluator:
                     proposal["farmer_id"], proposal["constraints"]
                 )
                 run_id = run.id
-            await execute_run(self.app, run_id)
+            await execute_run(self.app, run_id, notify=False)
             with self.factory() as session:
                 run = session.get(AgentRun, run_id)
                 recommendation = run.state.get("recommendation") if run else None
