@@ -17,6 +17,7 @@ from app.repositories.logistics import LogisticsRepository
 from app.repositories.produce import ProduceRepository
 from app.schemas.produce import utc
 from app.schemas.recommendations import AgentConstraints, RunResponse
+from app.services.decision_history import safe_record
 from app.services.external import get_http_client
 from app.services.logistics import LogisticsService
 from app.services.market_comparison import MarketComparisonService
@@ -62,7 +63,7 @@ class AgentRuns:
     def __init__(self, session, settings):
         self.session, self.settings = session, settings
 
-    def create(self, farmer_id, data: AgentConstraints):
+    def create(self, farmer_id, data: AgentConstraints, origin="farmer"):
         batch = ProduceRepository(self.session).get(farmer_id, data.produce_batch_id)
         if batch is None:
             raise HTTPException(404)
@@ -73,6 +74,7 @@ class AgentRuns:
             farmer_id=farmer_id,
             produce_batch_id=batch.id,
             status="queued",
+            origin=origin,
             approval="pending",
             revision=0,
             created_at=now,
@@ -160,6 +162,7 @@ class AgentRuns:
         row.approval, row.updated_at = desired, datetime.now(UTC)
         row.revision += 1
         self.session.commit()
+        safe_record(self.session, run=row, decision=desired)
         return row
 
 
@@ -273,6 +276,8 @@ async def execute_run(application, run_id, notify=True):
                         produce_batch_id=row.produce_batch_id,
                     ):
                         session.commit()
+                if row.status == "completed":
+                    safe_record(session, run=row)
     except Exception:
         # No provider exceptions, prompts, API keys or hidden model content enter the view.
         try:
