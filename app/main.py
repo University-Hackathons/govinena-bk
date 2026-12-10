@@ -9,6 +9,7 @@ from app.api.v1.router import router as v1_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import RequestLoggingMiddleware, configure_logging
+from app.core.security import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.db.session import build_engine, build_session_factory
 from app.providers.routes import RouteCache
 from app.schemas.errors import ErrorResponse
@@ -41,6 +42,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="0.1.0",
         description="GoviNena farmer market decision support backend.",
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs else None,
+        redoc_url="/redoc" if settings.api_docs else None,
+        openapi_url="/openapi.json" if settings.api_docs else None,
         responses={
             401: {"model": ErrorResponse},
             403: {"model": ErrorResponse},
@@ -57,14 +61,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(v1_router, prefix="/api/v1")
+    # Starlette runs the last-added middleware outermost: CORS → logging → headers → limits.
+    application.add_middleware(RateLimitMiddleware, settings=settings)
+    application.add_middleware(SecurityHeadersMiddleware, settings=settings)
     application.add_middleware(RequestLoggingMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[str(origin).rstrip("/") for origin in settings.cors_origins],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
     return application
 

@@ -1,7 +1,14 @@
-"""JSON logs with an explicit allowlist of context fields."""
+"""JSON logs with an explicit allowlist of context fields and correlation IDs.
+
+Only allowlisted context fields are serialized. Messages pass through a redaction safety net
+for tokens, keys, credentials-in-URLs, emails and phone numbers, so private farmer data and
+API keys are not logged even if a future message string includes them by mistake.
+"""
 
 import json
 import logging
+import re
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from logging.config import dictConfig
 from time import perf_counter
@@ -12,15 +19,47 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import unexpected_error_handler
 
+request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{8,64}$")
+REDACTIONS = [
+    (re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [REDACTED]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), "[REDACTED_JWT]"),
+    (re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}"), "[REDACTED_KEY]"),
+    (re.compile(r"\b(?:sb_(?:publishable|secret)_)[A-Za-z0-9_-]+"), "[REDACTED_KEY]"),
+    (
+        re.compile(r"(?i)\b(access_token|token|apikey|api_key|password|secret)=([^&\s]+)"),
+        r"\1=[REDACTED]",
+    ),
+    (re.compile(r"([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@"), r"\1[REDACTED]@"),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[REDACTED_EMAIL]"),
+    (re.compile(r"(?<!\d)(?:\+94|0094|0)7\d{8}(?!\d)"), "[REDACTED_PHONE]"),
+]
+
+
+def redact(text: str) -> str:
+    for pattern, replacement in REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def new_request_id(prefix: str = "") -> str:
+    return f"{prefix}{uuid4().hex}"
+
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
+        try:
+            message = record.getMessage()
+        except Exception:  # Malformed %-format arguments must not break logging.
+            message = str(record.msg)
         payload = {
             "timestamp": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact(message),
         }
+        if not hasattr(record, "request_id") and request_id_var.get():
+            payload["request_id"] = request_id_var.get()
         for key in (
             "request_id",
             "method",
@@ -35,9 +74,13 @@ class JsonFormatter(logging.Formatter):
             "duplicates",
             "rejected",
             "requested_by",
+            "job_id",
+            "outcome",
+            "check",
         ):
             if hasattr(record, key):
-                payload[key] = getattr(record, key)
+                value = getattr(record, key)
+                payload[key] = redact(value) if isinstance(value, str) else value
         # Do not serialize exception messages, tracebacks, arbitrary extras, or settings.
         return json.dumps(payload)
 
@@ -73,7 +116,18 @@ class RequestLoggingMiddleware:
             return
 
         started = perf_counter()
-        request_id = uuid4().hex
+        # Accept a well-formed inbound correlation ID (from the frontend or a proxy); otherwise
+        # generate one. Malformed values are ignored rather than echoed into logs.
+        inbound = next(
+            (
+                value.decode("latin-1")
+                for key, value in scope.get("headers", [])
+                if key == b"x-request-id"
+            ),
+            "",
+        )
+        request_id = inbound if REQUEST_ID.fullmatch(inbound) else new_request_id()
+        token = request_id_var.set(request_id)
         status_code = 500
         response_started = False
 
@@ -104,3 +158,4 @@ class RequestLoggingMiddleware:
                     "duration_ms": round((perf_counter() - started) * 1000, 2),
                 },
             )
+            request_id_var.reset(token)
