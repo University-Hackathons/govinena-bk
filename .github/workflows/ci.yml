@@ -1,0 +1,59 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: govinena
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      # CI-only throwaway values; no production credentials are used anywhere in CI.
+      GOVINENA_ENVIRONMENT: test
+      GOVINENA_ADMIN_USER_IDS: "[]"
+      MIGRATION_URL: postgresql+psycopg://postgres:postgres@localhost:5432/govinena
+      GOVINENA_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/govinena_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --locked
+      - name: Lint
+        run: |
+          uv run ruff check app tests migrations
+          uv run ruff format --check app tests migrations
+      - name: Migrate an empty PostgreSQL database, round-trip, and check for drift
+        env:
+          DATABASE_URL: ${{ env.MIGRATION_URL }}
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+          uv run python -m app.db.seed_catalog
+      - name: Create empty integration-test database
+        run: PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE govinena_test"
+      - name: Tests (SQLite suite + PostgreSQL integration)
+        run: uv run pytest -q

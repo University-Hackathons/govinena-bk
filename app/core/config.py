@@ -72,6 +72,29 @@ class Settings(BaseSettings):
     notification_channels: list[Literal["log"]] = Field(default_factory=list)
     notification_default_deadline_hours: int = Field(default=24, ge=1, le=168)
 
+    # Abuse protection (per process; see DEPLOYMENT.md). None = on everywhere except tests.
+    rate_limit_enabled: bool | None = None
+    rate_limit_per_minute: int = Field(default=120, ge=10, le=10_000)
+    rate_limit_expensive_per_minute: int = Field(default=12, ge=1, le=1000)
+    # Interactive API docs are disabled in production unless explicitly enabled.
+    expose_api_docs: bool | None = None
+
+    @property
+    def rate_limiting(self) -> bool:
+        return (
+            self.environment != "test"
+            if self.rate_limit_enabled is None
+            else self.rate_limit_enabled
+        )
+
+    @property
+    def api_docs(self) -> bool:
+        return (
+            self.environment != "production"
+            if self.expose_api_docs is None
+            else self.expose_api_docs
+        )
+
     @field_validator(
         "supabase_url", "supabase_publishable_key", "mapbox_access_token", mode="before"
     )
@@ -95,6 +118,31 @@ class Settings(BaseSettings):
             raise ValueError("Only synchronous SQLite and PostgreSQL with psycopg are supported")
         if self.environment == "production" and not url.drivername.startswith("postgres"):
             raise ValueError("Production requires PostgreSQL")
+        return self
+
+    @model_validator(mode="after")
+    def validate_production(self) -> "Settings":
+        """Fail fast at startup instead of serving a misconfigured production API."""
+        if self.environment != "production":
+            return self
+        problems = []
+        if not self.supabase_url or not self.supabase_publishable_key:
+            problems.append("GOVINENA_SUPABASE_URL and GOVINENA_SUPABASE_PUBLISHABLE_KEY")
+        if self.supabase_url and self.supabase_url.scheme != "https":
+            problems.append("GOVINENA_SUPABASE_URL must use https")
+        for origin in self.cors_origins:
+            if origin.scheme != "https" or origin.host in ("localhost", "127.0.0.1", "0.0.0.0"):
+                problems.append("GOVINENA_CORS_ORIGINS must list only public https origins")
+                break
+        if self.reasoning_mode == "openai" and (not self.openai_api_key or not self.openai_model):
+            problems.append("OPENAI_API_KEY and OPENAI_MODEL when GOVINENA_REASONING_MODE=openai")
+        if self.map_provider == "mapbox" and not self.mapbox_access_token:
+            problems.append("MAPBOX_ACCESS_TOKEN when MAP_PROVIDER=mapbox")
+        if self.log_level == "DEBUG":
+            problems.append("GOVINENA_LOG_LEVEL must not be DEBUG")
+        if problems:
+            # Names only; never include configured values in the error.
+            raise ValueError("Invalid production configuration: " + "; ".join(problems))
         return self
 
     @field_validator("cors_origins")

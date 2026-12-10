@@ -15,6 +15,7 @@ from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
+from app.core.logging import new_request_id, request_id_var
 from app.models import MonitoredRecommendation, MonitoringJob, ProduceBatch
 from app.models.monitoring import LIVE_STATUSES
 from app.services.monitoring import (
@@ -211,12 +212,17 @@ class MonitoringWorker:
 
     async def run_forever(self, stop: asyncio.Event):
         while not stop.is_set():
+            # Each tick gets its own correlation ID, and a heartbeat for the readiness check.
+            token = request_id_var.set(new_request_id("worker-"))
             try:
                 await self.run_once()
+                self.app.state.worker_heartbeat = now_utc()
             except Exception as exc:  # Storage outage: keep the loop alive and retry later.
                 logger.warning(
                     "Monitoring worker tick failed", extra={"error_type": type(exc).__name__}
                 )
+            finally:
+                request_id_var.reset(token)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=self.settings.monitoring_poll_seconds)
             except TimeoutError:

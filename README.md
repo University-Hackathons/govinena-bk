@@ -1,17 +1,60 @@
 # GoviNena backend
 
-Feature 06 adds owned-batch route and transportation cost estimates with manual/quote fallback and recorded assumptions. See [LOGISTICS.md](LOGISTICS.md) for configuration, API, storage policy, file changes and verification.
+FastAPI backend of the GoviNena farmer market decision support system.
 
-Feature 05 adds audited agricultural price observations, verified CSV import, admin authorization and freshness/history APIs. See [MARKET_PRICES.md](MARKET_PRICES.md) for setup, CSV contract, provenance, files changed and actual validation.
+## System architecture
 
-Feature 03 adds the read-only crop and wholesale market catalog. See [CATALOG.md](CATALOG.md) for setup, source provenance, API contracts, and validation.
+GoviNena (product name **AgriMarket**) helps Sri Lankan farmers decide where and when to sell
+their produce. It compares verified market prices against transport costs and quantity loss,
+recommends a market with a grounded explanation in English, Sinhala or Tamil, and keeps
+monitoring that decision until the sale.
 
-Feature 02 adds farmer profiles and preferences. See [FARMER_PROFILE.md](FARMER_PROFILE.md) for API contracts, migration steps, file changes, verification, and current environment limitations.
+```text
+ Browser (farmer, mobile first)
+   │  HTTPS, httpOnly Supabase session cookies
+   ▼
+ govinena-fr: Next.js 16 App Router (Node)
+   • Public: landing, sign-in/register (SEO metadata, robots.txt, sitemap.xml)
+   • Proxy (middleware): verifies the session and redirects to /login or /onboarding
+   • Workspace pages: dashboard, produce, markets, recommendations, monitoring,
+     notifications, history, settings (next-intl en/si/ta)
+   • BFF route handlers /api/*: same-origin checks, strict zod validation, safe error mapping
+   │  server-side only: Bearer token + X-Request-ID
+   ▼
+ govinena-bk: FastAPI (Python 3.12, one process)
+   • Middleware: CORS → JSON logging + correlation ID → security headers → rate limits
+   • Auth: online Supabase token verification, session revocation, per-user filtering
+   • Services: catalog, farmer profile, produce, verified price import/freshness, logistics,
+     crop risk, market comparison, LangGraph recommendation agent, monitoring,
+     notifications, decision history, dashboard, localization
+   • LangGraph agent: deterministic tools compute every number; the reasoner only picks
+     allowlisted explanation sentences (mock mode offline; optional OpenAI)
+   • In-process monitoring worker: durable DB-leased jobs, restart-safe
+   • /health (liveness), /ready (DB + migration head + auth config)
+   │                                   │
+   ▼                                   ▼
+ PostgreSQL 16 (SQLAlchemy + Alembic)  Supabase Auth · optional Mapbox · optional OpenAI
+                                       (each with bounded timeouts and safe fallbacks)
+```
 
-Python 3.12 FastAPI foundation for the GoviNena farmer market decision support system.
-The catalog APIs serve sourced reference data. The separate agent demo uses synthetic data and deterministic reasoning, not live market advice.
+Key principles:
 
-See [AUTHENTICATION.md](AUTHENTICATION.md) for Supabase configuration, session revocation, migrations, and verification. Workspace APIs now require a verified session; health endpoints remain public.
+- **No fabricated data.** Prices come only from audited, verified imports. Missing data
+  produces explicit gaps or "needs input" states, never guesses.
+- **Exact money.** All money is `Decimal`, and numbers are never translated or regenerated.
+- **Privacy.** Logs are allowlisted and redacted. Farmers only ever see their own records.
+
+### Documentation
+
+| Topic | Document |
+| --- | --- |
+| Deployment, environment variables, health, logging, security, CI, data-freshness limits | [DEPLOYMENT.md](DEPLOYMENT.md) |
+| Live demo runbook, synthetic seed, fallback plan | [DEMO.md](DEMO.md) |
+| Authentication | [AUTHENTICATION.md](AUTHENTICATION.md) |
+| Catalog / prices / logistics / crop risk | [CATALOG.md](CATALOG.md), [MARKET_PRICES.md](MARKET_PRICES.md), [LOGISTICS.md](LOGISTICS.md), [CROP_RISK.md](CROP_RISK.md) |
+| Comparison and recommendation agent | [MARKET_COMPARISON.md](MARKET_COMPARISON.md), [RECOMMENDATION_AGENT.md](RECOMMENDATION_AGENT.md) |
+| Monitoring / notifications / history / dashboard | [MONITORING.md](MONITORING.md), [NOTIFICATIONS.md](NOTIFICATIONS.md), [DECISION_HISTORY.md](DECISION_HISTORY.md), [DASHBOARD.md](DASHBOARD.md) |
+| Farmer profile / localization | [FARMER_PROFILE.md](FARMER_PROFILE.md), [LOCALIZATION.md](LOCALIZATION.md) |
 
 ## Setup and run
 

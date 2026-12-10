@@ -14,12 +14,15 @@ class PriceRepository:
 
     def insert_once(self, model, values, key):
         insert = sqlite_insert if self.session.get_bind().dialect.name == "sqlite" else pg_insert
-        return (
-            self.session.execute(
-                insert(model).values(**values).on_conflict_do_nothing(index_elements=[key])
-            ).rowcount
-            == 1
+        # RETURNING, not rowcount: psycopg reports rowcount -1 for ORM-executed
+        # INSERT ... ON CONFLICT DO NOTHING, which made every PostgreSQL import look like a replay.
+        statement = (
+            insert(model)
+            .values(**values)
+            .on_conflict_do_nothing(index_elements=[key])
+            .returning(getattr(model, key))
         )
+        return self.session.execute(statement).first() is not None
 
     def latest_ids(self, filters):
         statement = (
