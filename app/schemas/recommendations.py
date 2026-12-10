@@ -14,6 +14,8 @@ Status = Literal["queued", "running", "needs_input", "completed", "failed"]
 
 
 class AgentConstraints(ComparisonInput):
+    # Language for explanation text only; identifiers and numeric results never change.
+    language: Literal["en", "si", "ta"] | None = None
     market_ids: Annotated[list[CatalogID] | None, Field(min_length=1, max_length=5)] = None
     market_overrides: Annotated[list[MarketOverride], Field(max_length=5)] = Field(
         default_factory=list
@@ -45,6 +47,8 @@ class RecommendationResult(BaseModel):
     market_name: str
     expected_net_proceeds_lkr: str
     explanation: str
+    explanation_language: Literal["en", "si", "ta"] = "en"
+    explanation_en: str | None = None
 
 
 class RunResponse(BaseModel):

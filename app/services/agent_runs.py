@@ -12,6 +12,7 @@ from app.agents.market_graph import build_market_graph
 from app.agents.market_reasoner import MarketReasoner
 from app.agents.market_tools import VerifiedMarketTools
 from app.models import AgentRun, Market, ProduceBatch
+from app.models.farmer import FarmerProfile
 from app.providers.routes import MapboxRouteProvider
 from app.repositories.logistics import LogisticsRepository
 from app.repositories.produce import ProduceRepository
@@ -69,6 +70,11 @@ class AgentRuns:
             raise HTTPException(404)
         if batch.status != "available" or utc(batch.sell_by) <= datetime.now(UTC):
             raise HTTPException(409)
+        if data.language is None:
+            profile = self.session.get(FarmerProfile, farmer_id)
+            data = data.model_copy(
+                update={"language": profile.preferred_language if profile else "en"}
+            )
         now = datetime.now(UTC)
         row = AgentRun(
             farmer_id=farmer_id,

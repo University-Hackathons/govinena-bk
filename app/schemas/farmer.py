@@ -127,3 +127,8 @@ class FarmerProfileResponse(FarmerProfileInput):
     created_at: datetime
     updated_at: datetime
     completion: ProfileCompletion
+
+
+class LanguageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    preferred_language: Literal["en", "si", "ta"]

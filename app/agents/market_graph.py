@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
+from app.agents.explanations import FALLBACK_WARNING, localize
 from app.agents.market_reasoner import ORDER, PHRASES, GroundedExplanation, ToolPlan
 from app.agents.market_state import MarketAgentState
 from app.agents.market_tools import InputNeeded
@@ -228,13 +229,16 @@ def build_market_graph(tools, reasoner, settings, checkpointer):
             GroundedExplanation,
             GroundedExplanation(sentences=PHRASES),
         )
-        explanation = " ".join(narrative.sentences)
+        requested = state["constraints"].get("language") or "en"
+        explanation, language, translation_failed = localize(narrative.sentences, requested)
         return {
             "recommendation": {
                 "market_id": top["market_id"],
                 "market_name": top["market_name"],
                 "expected_net_proceeds_lkr": top["expected_net_proceeds_lkr"],
                 "explanation": explanation,
+                "explanation_language": language,
+                "explanation_en": " ".join(narrative.sentences),
             },
             "explanation": explanation,
             "warnings": state["warnings"]
@@ -242,7 +246,8 @@ def build_market_graph(tools, reasoner, settings, checkpointer):
                 ["LLM explanation unavailable; grounded deterministic wording used."]
                 if fallback
                 else []
-            ),
+            )
+            + ([FALLBACK_WARNING] if translation_failed else []),
         }
 
     async def persist(state):
