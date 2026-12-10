@@ -42,6 +42,18 @@ class FarmerProfileService:
         self.repository.session.refresh(profile)
         return self.response(profile)
 
+    def set_language(self, user_id: UUID, language: str) -> FarmerProfileResponse | None:
+        profile = self.repository.for_user(user_id)
+        if profile is None:
+            return None
+        if profile.preferred_language != language:
+            profile.preferred_language = language
+            profile.updated_at = datetime.now(UTC)
+            self.repository.save(profile)
+            self.repository.session.commit()
+            self.repository.session.refresh(profile)
+        return self.response(profile)
+
     @staticmethod
     def response(profile: FarmerProfile) -> FarmerProfileResponse:
         optional = sum(

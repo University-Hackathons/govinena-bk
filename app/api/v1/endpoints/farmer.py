@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from app.core.auth import UserDependency
 from app.db.session import SessionDependency
 from app.repositories.farmer import FarmerProfileRepository
-from app.schemas.farmer import FarmerProfileInput, FarmerProfileResponse
+from app.schemas.farmer import FarmerProfileInput, FarmerProfileResponse, LanguageUpdate
 from app.services.farmer import FarmerProfileService
 
 router = APIRouter(prefix="/farmer", tags=["farmer"])
@@ -36,3 +36,15 @@ def put_profile(
 ):
     response.headers["Cache-Control"] = "no-store"
     return service.put(user.id, payload)
+
+
+@router.put("/profile/language", response_model=FarmerProfileResponse)
+def put_language(
+    payload: LanguageUpdate, user: UserDependency, service: Service, response: Response
+):
+    """Change only the preferred language, without resubmitting the whole profile."""
+    response.headers["Cache-Control"] = "no-store"
+    profile = service.set_language(user.id, payload.preferred_language)
+    if profile is None:
+        raise HTTPException(404, headers={"Cache-Control": "no-store"})
+    return profile
